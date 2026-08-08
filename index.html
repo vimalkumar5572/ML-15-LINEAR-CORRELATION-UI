@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Interactive Correlation Demo</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #000;
+            font-family: Arial, Helvetica, sans-serif;
+            color: white;
+        }
+
+        /* Main Card */
+        .card {
+            width: min(900px, 94vw);
+            background: #292929;
+            border: 1px solid #555;
+            border-radius: 22px;
+            overflow: hidden;
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Chart Area */
+        .top {
+            text-align: center;
+            padding: 20px 24px 8px;
+        }
+
+        .title {
+            color: #ddd;
+            font-size: 15px;
+            margin-bottom: 6px;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            background: #292929;
+            cursor: grab;
+        }
+
+        canvas.dragging {
+            cursor: grabbing;
+        }
+
+        /* Result */
+        .result {
+            border-top: 1px solid #555;
+            text-align: center;
+            padding: 22px 12px 14px;
+
+            font-family: Georgia, "Times New Roman", serif;
+            font-size: clamp(20px, 3vw, 30px);
+        }
+
+        /* Controls */
+        .controls {
+            padding: 0 16px 18px;
+        }
+
+        .track {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+
+            background: #484848;
+            border-radius: 18px;
+            overflow: hidden;
+        }
+
+        button {
+            border: none;
+            background: transparent;
+            color: white;
+
+            padding: 12px;
+
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #5a5a5a;
+        }
+
+        button.active {
+            background: white;
+            color: #111;
+
+            border-radius: 18px;
+        }
+
+        .hint {
+            text-align: center;
+            color: #aaa;
+            font-size: 12px;
+            padding-top: 10px;
+        }
+
+        /* Mobile */
+        @media (max-width: 600px) {
+
+            .card {
+                width: 96vw;
+                border-radius: 16px;
+            }
+
+            .top {
+                padding: 15px 10px 5px;
+            }
+
+            .result {
+                font-size: 20px;
+                padding: 18px 8px 12px;
+            }
+
+            button {
+                font-size: 12px;
+                padding: 10px 5px;
+            }
+        }
+    </style>
+</head>
+
+
+<body>
+
+    <!-- =========================================
+         MAIN CARD
+    ========================================== -->
+
+    <div class="card">
+
+        <!-- =====================================
+             CHART
+        ====================================== -->
+
+        <div class="top">
+
+            <div class="title">
+                Drag points
+            </div>
+
+            <canvas
+                id="correlationCanvas"
+                width="900"
+                height="420">
+            </canvas>
+
+        </div>
+
+
+        <!-- =====================================
+             CORRELATION RESULT
+        ====================================== -->
+
+        <div
+            class="result"
+            id="correlationResult">
+        </div>
+
+
+        <!-- =====================================
+             CONTROLS
+        ====================================== -->
+
+        <div class="controls">
+
+            <div class="track">
+
+                <button id="negativeButton">
+                    Negative
+                </button>
+
+                <button id="zeroButton">
+                    Near zero
+                </button>
+
+                <button id="positiveButton">
+                    Positive
+                </button>
+
+            </div>
+
+
+            <div class="hint">
+                Drag any blue point and watch the correlation and regression line change.
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+<script>
+
+/* =====================================================
+   1. CANVAS SETUP
+===================================================== */
+
+const canvas = document.getElementById(
+    "correlationCanvas"
+);
+
+const ctx = canvas.getContext("2d");
+
+const result = document.getElementById(
+    "correlationResult"
+);
+
+
+/* =====================================================
+   2. PLOT AREA
+===================================================== */
+
+const plot = {
+
+    left: 100,
+
+    right: 830,
+
+    top: 45,
+
+    bottom: 340
+
+};
+
+
+/* =====================================================
+   3. DATA POINTS
+
+   X and Y values are between 0 and 10.
+===================================================== */
+
+let points = [
+
+    { x: 0.8, y: 1.2 },
+
+    { x: 1.5, y: 6.0 },
+
+    { x: 2.5, y: 2.0 },
+
+    { x: 3.1, y: 6.1 },
+
+    { x: 4.2, y: 5.9 },
+
+    { x: 4.3, y: 3.0 },
+
+    { x: 6.8, y: 2.9 },
+
+    { x: 7.0, y: 6.7 },
+
+    { x: 8.0, y: 8.0 },
+
+    { x: 9.0, y: 7.6 }
+
+];
+
+
+/* =====================================================
+   4. CONVERT DATA → CANVAS COORDINATES
+===================================================== */
+
+function scaleX(x) {
+
+    return (
+        plot.left +
+        (x / 10) *
+        (plot.right - plot.left)
+    );
+
+}
+
+
+function scaleY(y) {
+
+    return (
+        plot.bottom -
+        (y / 10) *
+        (plot.bottom - plot.top)
+    );
+
+}
+
+
+/* =====================================================
+   5. CORRELATION FUNCTION
+
+   Pearson Correlation
+===================================================== */
+
+function calculateCorrelation(data) {
+
+    const n = data.length;
+
+
+    /* Mean X */
+
+    const meanX =
+        data.reduce(
+            (sum, point) => sum + point.x,
+            0
+        ) / n;
+
+
+    /* Mean Y */
+
+    const meanY =
+        data.reduce(
+            (sum, point) => sum + point.y,
+            0
+        ) / n;
+
+
+    let numerator = 0;
+
+    let denominatorX = 0;
+
+    let denominatorY = 0;
+
+
+    for (const point of data) {
+
+        const differenceX =
+            point.x - meanX;
+
+        const differenceY =
+            point.y - meanY;
+
+
+        numerator +=
+            differenceX *
+            differenceY;
+
+
+        denominatorX +=
+            differenceX *
+            differenceX;
+
+
+        denominatorY +=
+            differenceY *
+            differenceY;
+
+    }
+
+
+    return (
+        numerator /
+        Math.sqrt(
+            denominatorX *
+            denominatorY
+        )
+    );
+
+}
+
+
+/* =====================================================
+   6. LINEAR REGRESSION
+
+   y = mx + b
+===================================================== */
+
+function calculateRegression(data) {
+
+    const n = data.length;
+
+
+    const meanX =
+        data.reduce(
+            (sum, point) => sum + point.x,
+            0
+        ) / n;
+
+
+    const meanY =
+        data.reduce(
+            (sum, point) => sum + point.y,
+            0
+        ) / n;
+
+
+    let numerator = 0;
+
+    let denominator = 0;
+
+
+    for (const point of data) {
+
+        numerator +=
+            (point.x - meanX) *
+            (point.y - meanY);
+
+
+        denominator +=
+            (point.x - meanX) *
+            (point.x - meanX);
+
+    }
+
+
+    const slope =
+        numerator / denominator;
+
+
+    const intercept =
+        meanY -
+        slope * meanX;
+
+
+    return {
+
+        slope: slope,
+
+        intercept: intercept
+
+    };
+
+}
+
+
+/* =====================================================
+   7. DRAW CHART
+===================================================== */
+
+function drawChart() {
+
+
+    /* Clear Canvas */
+
+    ctx.clearRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+
+    /* Background */
+
+    ctx.fillStyle = "#292929";
+
+    ctx.fillRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+
+    /* =================================================
+       GRID
+    ================================================= */
+
+    ctx.strokeStyle = "#3d3d3d";
+
+    ctx.lineWidth = 1;
+
+
+    for (
+        let i = 0;
+        i <= 10;
+        i += 2
+    ) {
+
+
+        /* Vertical grid */
+
+        const x =
+            scaleX(i);
+
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            x,
+            plot.top
+        );
+
+        ctx.lineTo(
+            x,
+            plot.bottom
+        );
+
+        ctx.stroke();
+
+
+        /* Horizontal grid */
+
+        const y =
+            scaleY(i);
+
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            plot.left,
+            y
+        );
+
+        ctx.lineTo(
+            plot.right,
+            y
+        );
+
+        ctx.stroke();
+
+    }
+
+
+    /* =================================================
+       X AXIS NUMBERS
+    ================================================= */
+
+    ctx.fillStyle = "#aaa";
+
+    ctx.font = "14px Arial";
+
+    ctx.textAlign = "center";
+
+
+    for (
+        let i = 2;
+        i <= 10;
+        i += 2
+    ) {
+
+        ctx.fillText(
+            i,
+            scaleX(i),
+            plot.bottom + 24
+        );
+
+    }
+
+
+    /* =================================================
+       Y AXIS NUMBERS
+    ================================================= */
+
+    ctx.textAlign = "right";
+
+
+    for (
+        let i = 5;
+        i <= 10;
+        i += 5
+    ) {
+
+        ctx.fillText(
+            i,
+            plot.left - 12,
+            scaleY(i) + 5
+        );
+
+    }
+
+
+    /* =================================================
+       X LABEL
+    ================================================= */
+
+    ctx.fillStyle = "#fff";
+
+    ctx.font = "bold 20px Arial";
+
+    ctx.textAlign = "center";
+
+
+    ctx.fillText(
+        "X",
+        (plot.left + plot.right) / 2,
+        plot.bottom + 55
+    );
+
+
+    /* =================================================
+       Y LABEL
+    ================================================= */
+
+    ctx.save();
+
+
+    ctx.translate(
+        plot.left - 55,
+        (plot.top + plot.bottom) / 2
+    );
+
+
+    ctx.rotate(
+        -Math.PI / 2
+    );
+
+
+    ctx.fillText(
+        "Y",
+        0,
+        0
+    );
+
+
+    ctx.restore();
+
+
+    /* =================================================
+       REGRESSION LINE
+    ================================================= */
+
+    const regression =
+        calculateRegression(points);
+
+
+    const slope =
+        regression.slope;
+
+
+    const intercept =
+        regression.intercept;
+
+
+    const y1 =
+        intercept;
+
+
+    const y2 =
+        intercept +
+        slope * 10;
+
+
+    ctx.strokeStyle =
+        "#63d471";
+
+
+    ctx.lineWidth = 4;
+
+
+    ctx.beginPath();
+
+
+    ctx.moveTo(
+        scaleX(0),
+        scaleY(y1)
+    );
+
+
+    ctx.lineTo(
+        scaleX(10),
+        scaleY(y2)
+    );
+
+
+    ctx.stroke();
+
+
+    /* =================================================
+       DATA POINTS
+    ================================================= */
+
+    for (const point of points) {
+
+        ctx.beginPath();
+
+
+        ctx.arc(
+            scaleX(point.x),
+            scaleY(point.y),
+            8,
+            0,
+            Math.PI * 2
+        );
+
+
+        ctx.fillStyle =
+            "#3d8cff";
+
+
+        ctx.fill();
+
+    }
+
+
+    /* =================================================
+       UPDATE RESULT
+    ================================================= */
+
+    updateResult();
+
+}
+
+
+/* =====================================================
+   8. UPDATE CORRELATION RESULT
+===================================================== */
+
+function updateResult() {
+
+    const r =
+        calculateCorrelation(points);
+
+
+    let type;
+
+
+    if (r > 0.35) {
+
+        type = "positive";
+
+    }
+
+    else if (r < -0.35) {
+
+        type = "negative";
+
+    }
+
+    else {
+
+        type = "near zero";
+
+    }
+
+
+    result.textContent =
+        `Linear correlation is ${type} (r = ${r.toFixed(2)}).`;
+
+
+    /* Remove active class */
+
+    document
+        .querySelectorAll("button")
+        .forEach(
+            button =>
+                button.classList.remove("active")
+        );
+
+
+    /* Add active class */
+
+    if (type === "positive") {
+
+        document
+            .getElementById("positiveButton")
+            .classList.add("active");
+
+    }
+
+    else if (type === "negative") {
+
+        document
+            .getElementById("negativeButton")
+            .classList.add("active");
+
+    }
+
+    else {
+
+        document
+            .getElementById("zeroButton")
+            .classList.add("active");
+
+    }
+
+}
+
+
+/* =====================================================
+   9. DRAGGING SYSTEM
+===================================================== */
+
+let draggingPoint = -1;
+
+
+/* =====================================================
+   POINTER DOWN
+===================================================== */
+
+canvas.addEventListener(
+    "pointerdown",
+    function(event) {
+
+
+        const rect =
+            canvas.getBoundingClientRect();
+
+
+        const mouseX =
+            (event.clientX - rect.left)
+            *
+            canvas.width
+            /
+            rect.width;
+
+
+        const mouseY =
+            (event.clientY - rect.top)
+            *
+            canvas.height
+            /
+            rect.height;
+
+
+        let closestDistance = 20;
+
+
+        for (
+            let i = 0;
+            i < points.length;
+            i++
+        ) {
+
+
+            const pointX =
+                scaleX(points[i].x);
+
+
+            const pointY =
+                scaleY(points[i].y);
+
+
+            const distance =
+                Math.sqrt(
+                    Math.pow(
+                        pointX - mouseX,
+                        2
+                    )
+                    +
+                    Math.pow(
+                        pointY - mouseY,
+                        2
+                    )
+                );
+
+
+            if (
+                distance <
+                closestDistance
+            ) {
+
+                closestDistance =
+                    distance;
+
+                draggingPoint =
+                    i;
+
+            }
+
+        }
+
+
+        if (
+            draggingPoint >= 0
+        ) {
+
+            canvas.setPointerCapture(
+                event.pointerId
+            );
+
+
+            canvas.classList.add(
+                "dragging"
+            );
+
+        }
+
+    }
+);
+
+
+/* =====================================================
+   POINTER MOVE
+===================================================== */
+
+canvas.addEventListener(
+    "pointermove",
+    function(event) {
+
+
+        if (
+            draggingPoint < 0
+        ) {
+
+            return;
+
+        }
+
+
+        const rect =
+            canvas.getBoundingClientRect();
+
+
+        const mouseX =
+            (event.clientX - rect.left)
+            *
+            canvas.width
+            /
+            rect.width;
+
+
+        const mouseY =
+            (event.clientY - rect.top)
+            *
+            canvas.height
+            /
+            rect.height;
+
+
+        /* Convert canvas → data */
+
+        let newX =
+            (
+                mouseX -
+                plot.left
+            )
+            /
+            (
+                plot.right -
+                plot.left
+            )
+            *
+            10;
+
+
+        let newY =
+            (
+                plot.bottom -
+                mouseY
+            )
+            /
+            (
+                plot.bottom -
+                plot.top
+            )
+            *
+            10;
+
+
+        /* Keep values between 0 and 10 */
+
+        newX =
+            Math.max(
+                0,
+                Math.min(
+                    10,
+                    newX
+                )
+            );
+
+
+        newY =
+            Math.max(
+                0,
+                Math.min(
+                    10,
+                    newY
+                )
+            );
+
+
+        /* Update point */
+
+        points[
+            draggingPoint
+        ].x = newX;
+
+
+        points[
+            draggingPoint
+        ].y = newY;
+
+
+        /* Redraw */
+
+        drawChart();
+
+    }
+);
+
+
+/* =====================================================
+   POINTER UP
+===================================================== */
+
+canvas.addEventListener(
+    "pointerup",
+    function() {
+
+        draggingPoint = -1;
+
+        canvas.classList.remove(
+            "dragging"
+        );
+
+    }
+);
+
+
+canvas.addEventListener(
+    "pointercancel",
+    function() {
+
+        draggingPoint = -1;
+
+        canvas.classList.remove(
+            "dragging"
+        );
+
+    }
+);
+
+
+/* =====================================================
+   10. PRESET DATA
+===================================================== */
+
+
+/* Positive correlation */
+
+function positiveData() {
+
+    points = [
+
+        {x: 1, y: 1.5},
+
+        {x: 2, y: 2.5},
+
+        {x: 3, y: 3.2},
+
+        {x: 4, y: 4.2},
+
+        {x: 5, y: 5.2},
+
+        {x: 6, y: 5.8},
+
+        {x: 7, y: 6.8},
+
+        {x: 8, y: 7.5},
+
+        {x: 9, y: 8.2},
+
+        {x: 9.5, y: 9}
+
+    ];
+
+
+    drawChart();
+
+}
+
+
+/* Negative correlation */
+
+function negativeData() {
+
+    points = [
+
+        {x: 1, y: 9},
+
+        {x: 2, y: 8.2},
+
+        {x: 3, y: 7.5},
+
+        {x: 4, y: 6.5},
+
+        {x: 5, y: 5.5},
+
+        {x: 6, y: 4.7},
+
+        {x: 7, y: 3.5},
+
+        {x: 8, y: 2.8},
+
+        {x: 9, y: 1.8},
+
+        {x: 9.5, y: 1}
+
+    ];
+
+
+    drawChart();
+
+}
+
+
+/* Near zero correlation */
+
+function zeroData() {
+
+    points = [
+
+        {x: 1, y: 7},
+
+        {x: 2, y: 2},
+
+        {x: 3, y: 8},
+
+        {x: 4, y: 4},
+
+        {x: 5, y: 6},
+
+        {x: 6, y: 1},
+
+        {x: 7, y: 7},
+
+        {x: 8, y: 3},
+
+        {x: 9, y: 8},
+
+        {x: 9.5, y: 4}
+
+    ];
+
+
+    drawChart();
+
+}
+
+
+/* =====================================================
+   11. BUTTON EVENTS
+===================================================== */
+
+document
+    .getElementById("positiveButton")
+    .addEventListener(
+        "click",
+        positiveData
+    );
+
+
+document
+    .getElementById("negativeButton")
+    .addEventListener(
+        "click",
+        negativeData
+    );
+
+
+document
+    .getElementById("zeroButton")
+    .addEventListener(
+        "click",
+        zeroData
+    );
+
+
+/* =====================================================
+   12. INITIALIZE
+===================================================== */
+
+drawChart();
+
+</script>
+
+</body>
+</html>
